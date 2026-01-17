@@ -75,7 +75,7 @@
 
     <div class="gradient-blue p-5 rounded-b-[40px] shadow-lg">
         <div class="flex justify-between items-center mb-6 text-white px-2">
-            <button onclick="window.location.href='index.html'"><i class="fa-solid fa-chevron-left text-lg"></i></button>
+            <button onclick="window.history.back()"><i class="fa-solid fa-chevron-left text-lg"></i></button>
             <h1 class="text-2xl font-black italic tracking-tighter uppercase">Bet Club <span class="text-blue-300">71</span></h1>
             <div></div> 
         </div>
@@ -256,6 +256,7 @@
     <div id="overlay" class="overlay" onclick="closePopups()"></div>
 
     <script>
+        // Firebase Config
         const firebaseConfig = {
             apiKey: "AIzaSyC8oS1bG1VTO-7p7qtpnfMrimev86SDjIQ",
             authDomain: "betclubwin71.firebaseapp.com",
@@ -266,7 +267,7 @@
         firebase.initializeApp(firebaseConfig);
         const db = firebase.database();
 
-        let userPhone = localStorage.getItem('userPhone') || "Guest";
+        let userPhone = "Guest";
         let balance = 0;
         let currentMode = '1m';
         let tempBet = null;
@@ -280,28 +281,22 @@
             '5m': { duration: 300, timeLeft: 300, history: [] } 
         };
 
-        function handleDeposit() { window.location.href = 'index.html?action=deposit'; }
-        function handleWithdraw() { window.location.href = 'index.html?action=withdraw'; }
+        function handleDeposit() { window.location.href = 'index.html'; }
+        function handleWithdraw() { window.location.href = 'index.html'; }
 
+        // Sync Balance from Realtime DB
+        function syncBalance() {
+            if(userPhone !== "Guest") {
+                db.ref(`users/${userPhone}/balance`).on('value', snap => {
+                    balance = snap.val() || 0;
+                    document.getElementById('user-balance').innerText = balance.toFixed(2);
+                });
+            }
+        }
+
+        // Market History Sync
         function syncMarket() {
             Object.keys(markets).forEach(m => {
-                // Gap Filling Logic: When user returns, fill missing periods
-                db.ref(`history/${m}`).orderByChild('period').limitToLast(1).once('value', snap => {
-                    let lastInDb = 0;
-                    snap.forEach(child => { lastInDb = parseInt(child.val().period); });
-                    const currentP = parseInt(getPeriod(m));
-                    if (lastInDb > 0 && currentP > lastInDb + 1) {
-                        for (let p = lastInDb + 1; p < currentP; p++) {
-                            const num = Math.floor(Math.random() * 10);
-                            const color = (num === 0 || num === 5) ? '#9b59b6' : (num % 2 === 0 ? '#e74c3c' : '#2ecc71');
-                            db.ref(`history/${m}`).child(p.toString()).set({
-                                period: p.toString(), num, color, size: num >= 5 ? 'Big' : 'Small'
-                            });
-                        }
-                    }
-                });
-
-                // Listen for changes
                 db.ref(`history/${m}`).limitToLast(30).on('value', snap => {
                     const data = snap.val();
                     if(data) {
@@ -310,15 +305,6 @@
                     }
                 });
             });
-        }
-
-        function syncBalance() {
-            if(userPhone !== "Guest") {
-                db.ref(`users/${userPhone}/balance`).on('value', snap => {
-                    balance = snap.val() || 0;
-                    document.getElementById('user-balance').innerText = balance.toFixed(2);
-                });
-            }
         }
 
         function getPeriod(m) {
@@ -363,7 +349,7 @@
                     const color = (num === 0 || num === 5) ? '#9b59b6' : (num % 2 === 0 ? '#e74c3c' : '#2ecc71');
                     ref.set({ period, num, color, size: num >= 5 ? 'Big' : 'Small' });
                 }
-                setTimeout(() => checkUserBet(m, period), 500);
+                setTimeout(() => checkUserBet(m, period), 1000);
             });
         }
 
@@ -400,11 +386,19 @@
         }
 
         function confirmBet() {
-            const total = baseAmount * multiplier * parseInt(document.getElementById('bet-qty').value);
+            const qty = parseInt(document.getElementById('bet-qty').value);
+            const total = baseAmount * multiplier * qty;
             if(balance < total) return alert("Low Balance!");
+            
             db.ref(`users/${userPhone}/balance`).transaction(curr => {
                 if(curr >= total) {
-                    const newBet = { period: getPeriod(currentMode), pick: tempBet.pick, amount: total, status: 'Pending', time: Date.now() };
+                    const newBet = { 
+                        period: getPeriod(currentMode), 
+                        pick: tempBet.pick, 
+                        amount: total, 
+                        status: 'Pending', 
+                        time: Date.now() 
+                    };
                     db.ref(`userBets/${userPhone}/${currentMode}`).push(newBet);
                     return curr - total;
                 }
@@ -414,7 +408,7 @@
 
         function renderMyHistory() {
             if(userPhone === "Guest") return;
-            db.ref(`userBets/${userPhone}/${currentMode}`).limitToLast(20).on('value', snap => {
+            db.ref(`userBets/${userPhone}/${currentMode}`).limitToLast(15).on('value', snap => {
                 let html = ""; const data = snap.val();
                 if(data) {
                     Object.values(data).reverse().forEach(h => {
@@ -501,8 +495,22 @@
             }); ctx.stroke();
         }
 
+        // Logic to get User from Main App
         window.onload = () => { 
-            syncMarket(); syncBalance(); renderMyHistory(); setInterval(updateTimers, 1000); 
+            const urlParams = new URLSearchParams(window.location.search);
+            const userFromUrl = urlParams.get('user');
+
+            if (userFromUrl) {
+                userPhone = userFromUrl;
+                localStorage.setItem('userPhone', userPhone);
+            } else {
+                userPhone = localStorage.getItem('userPhone') || "Guest";
+            }
+
+            syncMarket(); 
+            syncBalance(); 
+            renderMyHistory(); 
+            setInterval(updateTimers, 1000); 
         };
     </script>
 </body>
